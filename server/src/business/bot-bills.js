@@ -137,15 +137,16 @@ export function once(shopId, key, title, work) {
   });
 }
 
-/** product_id من checkBill، وبدونه صنف جديد: بينزل مخفي عن الموقع وبدون سعر بيع */
+/** product_id من checkBill، وبدونه صنف جديد: بينزل مخفي عن الموقع. sell سعر البيع إذا حكاه صاحب المحل، وبدونه السعر القديم بيضل والجديد بيضل بدون سعر */
 export function enterBill(shopId, body) {
   const { lines, discount = 0, paid = 0 } = body ?? {};
   if (!Array.isArray(lines) || !lines.length || lines.length > MAX_LINES) throw fail(400, "ما في أصناف");
   const items = lines.map((l) => {
     const name = text(l?.name, 200), p = l?.product_id ? getProduct(shopId, l.product_id) : null;
     if (!name || !whole(l.quantity, 1, 100000) || !whole(l.price, 0)) throw fail(400, `"${name}": الكمية أو السعر مش مزبوطين`);
+    if (l.sell != null && !whole(l.sell, 1)) throw fail(400, `"${name}": سعر البيع مش مزبوط`);
     if (l.product_id && !p?.active) throw fail(400, `"${name}": المنتج اللي اخترته مش موجود`);
-    return { product_id: p?.id ?? null, name: p?.name ?? name, quantity: l.quantity, unit_cost: l.price / 100, written: name, code: codeOf(l.code) };
+    return { product_id: p?.id ?? null, name: p?.name ?? name, quantity: l.quantity, unit_cost: l.price / 100, sell_price: l.sell ? l.sell / 100 : 0, written: name, code: codeOf(l.code) };
   });
   const total = lines.reduce((n, l) => n + l.quantity * l.price, 0), number = text(body.number, 40);
   if (!whole(discount, 0, total) || !whole(paid, 0, total - discount)) throw fail(400, "الدفعة أو الخصم أكثر من الفاتورة");
@@ -161,7 +162,7 @@ export function enterBill(shopId, body) {
     const bill = one("SELECT supplier_id, invoice_no FROM supplier_ledger WHERE id = ?", r.invoice_id);
     r.lines.forEach((l, i) => remember(shopId, bill.supplier_id, l.product_id, items[i]));
     const fresh = new Map(r.lines.filter((l) => !existed.has(l.product_id)).map((l) => [l.product_id, l.name]));
-    return { id: r.invoice_id, number: bill.invoice_no, supplier_id: bill.supplier_id, supplier, total, paid, discount, debt: agorot(r.debt_now), added: [...fresh].map(([id, name]) => ({ id, name })) };
+    return { id: r.invoice_id, number: bill.invoice_no, supplier_id: bill.supplier_id, supplier, total, paid, discount, debt: agorot(r.debt_now), added: [...fresh].map(([id, name]) => ({ id, name })), priced: items.filter((i) => i.sell_price).length };
   });
 }
 
