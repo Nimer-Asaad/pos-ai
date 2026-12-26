@@ -2,8 +2,8 @@
 // المبالغ من البوت وإله بالأغورة، زي باقي مساراته. الشراء نفسه هو savePurchase تبع شاشة المشتريات.
 import { all, one, run, tx } from "../db.js";
 import { localDate, round2 } from "../util.js";
-import { getProduct } from "./inventory.js";
-import { nameKey, traits } from "./matches.js";
+import { addKinds, addProduct, getProduct } from "./inventory.js";
+import { kindOf, nameKey, traits } from "./matches.js";
 import { pricesOf } from "./offers.js";
 import { words } from "./shop-move.js";
 import { getShop } from "./shops.js";
@@ -82,6 +82,37 @@ function matchLines(shopId, lines, supplier) {
   });
 }
 
+/** الموديل بشكل واحد: "15 برو ماكس" و"iPhone 15 Pro Max" و"15promax" هم "15promax" */
+const SAID = [[/سامسونج|سامسونغ|samsung|galaxy|جالاكسي|جلاكسي|ايفون|iphone|عادي|(?<!\p{L})موديل(?!\p{L})/gu, " "], [/برو/g, "pro"], [/ماكس|مكس/g, "max"], [/بلس|بلاس|\+/g, "plus"], [/ميني/g, "mini"], [/الترا/g, "ultra"], [/نوت/g, "note"], [/ريدمي/g, "redmi"], [/لايت/g, "lite"], [/اير/g, "air"]];
+export const modelKey = (v) => SAID.reduce((s, [r, to]) => s.replace(r, to), String(v ?? "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ى/g, "ي")).replace(/[^\p{L}\p{N}]/gu, "");
+/** صنف "13/14" بيغطي الاثنين */
+const isModel = (kind, key) => [String(kind), ...String(kind).split(/[/،,]| و/)].some((k) => modelKey(k) === key);
+
+/** منتجات المحل اللي ممكن هالموديل ينزل تحتها، ومعها صنفه إذا موجود. اللي إلها أصناف أول، واللي اسمها فيه موديل ثاني مش أب */
+function rootsFor(shopId) {
+  const products = all("SELECT p.* FROM products p LEFT JOIN store_items s ON s.product_id = p.id WHERE p.shop_id = ? AND p.active = 1 AND s.product_id IS NULL ORDER BY p.id DESC", shopId);
+  const kinds = new Map();
+  for (const p of products) if (p.parent_id) kinds.set(p.parent_id, [...(kinds.get(p.parent_id) ?? []), p]);
+  const roots = products.filter((p) => !p.parent_id && (kinds.has(p.id) || !traits(p.name).model)), closest = likely(roots);
+  return (name, kind, supplier) => {
+    const key = modelKey(kind), type = kindOf(name);
+    const found = [...new Set([...roots.filter((p) => nameKey(p.name) === nameKey(name)), ...closest(name), ...(type ? roots.filter((p) => kinds.has(p.id) && kindOf(p.name) === type) : [])])];
+    return found.sort((a, b) => kinds.has(b.id) - kinds.has(a.id)).slice(0, 7).map((p) => {
+      const match = (kinds.get(p.id) ?? []).find((k) => isModel(k.kind, key));
+      return { id: p.id, name: p.name, exact: nameKey(p.name) === nameKey(name), kinds: kinds.get(p.id)?.length ?? 0, match: match ? seen(shopId, match, supplier?.name) : null };
+    });
+  };
+}
+
+/** أقسام المحل، والقسم اللي فيه أغلب منتجاتنا من نفس نوع هالاسم */
+function categoriesOf(shopId) {
+  const rows = all("SELECT p.name, p.category FROM products p LEFT JOIN store_items s ON s.product_id = p.id WHERE p.shop_id = ? AND p.active = 1 AND s.product_id IS NULL AND IFNULL(TRIM(p.category),'') <> ''", shopId);
+  const most = (list) => [...list.reduce((m, c) => m.set(c, (m.get(c) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  const byKind = new Map();
+  for (const { name, category } of rows) byKind.set(kindOf(name), [...(byKind.get(kindOf(name)) ?? []), category]);
+  return { list: most(rows.map((r) => r.category)), guess: (name) => (kindOf(name) && most(byKind.get(kindOf(name)) ?? [])[0]) || null };
+}
+
 /** المورد من الاسم المكتوب: نفسه، أو الوحيد اللي بيحتوي كلماته */
 export function findSupplier(suppliers, name) {
   // "المضافي غنيم" هو "غنيم مضافي"
@@ -112,14 +143,17 @@ export const brief = (s) => s && ({ id: s.id, name: s.name, debt: agorot(s.debt)
 
 /** ما بيحفظ إشي. supplier اسم من الصورة أو اللي كتبه صاحب المحل، أو supplier_id لما يختار. */
 export function checkBill(shopId, body) {
-  const lines = (Array.isArray(body?.lines) ? body.lines : []).slice(0, MAX_LINES).map((l) => ({ name: text(l?.name, 200), code: codeOf(l?.code) }));
+  const lines = (Array.isArray(body?.lines) ? body.lines : []).slice(0, MAX_LINES).map((l) => ({ name: text(l?.name, 200), code: codeOf(l?.code), kind: text(l?.kind, 80) }));
   const suppliers = realSuppliers(shopId);
   const supplier = suppliers.find((s) => s.id === body?.supplier_id) ?? findSupplier(suppliers, text(body?.supplier, 100));
   const last = new Map(all("SELECT supplier_id, MAX(id) AS id FROM supplier_ledger WHERE shop_id = ? GROUP BY supplier_id", shopId).map((r) => [r.supplier_id, r.id]));
+  const matched = matchLines(shopId, lines.map((l) => (l.kind ? { ...l, name: `${l.name} ${l.kind}` } : l)), supplier);
+  const roots = lines.some((l) => l.kind) ? rootsFor(shopId) : null, categories = categoriesOf(shopId);
   return {
     supplier: brief(supplier) ?? null,
     suppliers: suppliers.sort((a, b) => (last.get(b.id) ?? 0) - (last.get(a.id) ?? 0)).map(brief),
-    lines: matchLines(shopId, lines, supplier),
+    lines: matched.map((m, i) => ({ ...m, category: categories.guess(lines[i].name), ...(lines[i].kind ? { roots: roots(lines[i].name, lines[i].kind, supplier) } : {}) })),
+    categories: categories.list.slice(0, 60),
     before: whole(body?.total, 1) ? enteredBefore(shopId, { supplierId: supplier?.id, supplier: supplier?.name, number: text(body.number, 40), total: body.total }) : null,
   };
 }
@@ -137,7 +171,8 @@ export function once(shopId, key, title, work) {
   });
 }
 
-/** product_id من checkBill، وبدونه صنف جديد: بينزل مخفي عن الموقع. sell سعر البيع إذا حكاه صاحب المحل، وبدونه السعر القديم بيضل والجديد بيضل بدون سعر */
+/** product_id من checkBill، وبدونه صنف جديد: بينزل مخفي عن الموقع. sell سعر البيع إذا حكاه صاحب المحل، وبدونه السعر القديم بيضل والجديد بيضل بدون سعر. category قسم الجديد.
+ * kind موديل (15 برو ماكس): صنف تحت parent_id، وبدون parent_id تحت منتج بهاد الاسم، وإذا مش موجود بينعمل */
 export function enterBill(shopId, body) {
   const { lines, discount = 0, paid = 0 } = body ?? {};
   if (!Array.isArray(lines) || !lines.length || lines.length > MAX_LINES) throw fail(400, "ما في أصناف");
@@ -146,7 +181,9 @@ export function enterBill(shopId, body) {
     if (!name || !whole(l.quantity, 1, 100000) || !whole(l.price, 0)) throw fail(400, `"${name}": الكمية أو السعر مش مزبوطين`);
     if (l.sell != null && !whole(l.sell, 1)) throw fail(400, `"${name}": سعر البيع مش مزبوط`);
     if (l.product_id && !p?.active) throw fail(400, `"${name}": المنتج اللي اخترته مش موجود`);
-    return { product_id: p?.id ?? null, name: p?.name ?? name, quantity: l.quantity, unit_cost: l.price / 100, sell_price: l.sell ? l.sell / 100 : 0, written: name, code: codeOf(l.code) };
+    const kind = p ? "" : text(l.kind, 80), parent = kind && l.parent_id ? getProduct(shopId, l.parent_id) : null;
+    if (kind && l.parent_id && (!parent?.active || parent.parent_id)) throw fail(400, `"${name}": المنتج اللي اخترته مش موجود`);
+    return { kind, parent, category: p ? undefined : text(l.category, 60) || undefined, product_id: p?.id ?? null, name: p?.name ?? name, quantity: l.quantity, unit_cost: l.price / 100, sell_price: l.sell ? l.sell / 100 : 0, written: kind ? `${name} ${kind}` : name, code: codeOf(l.code) };
   });
   const total = lines.reduce((n, l) => n + l.quantity * l.price, 0), number = text(body.number, 40);
   if (!whole(discount, 0, total) || !whole(paid, 0, total - discount)) throw fail(400, "الدفعة أو الخصم أكثر من الفاتورة");
@@ -158,12 +195,26 @@ export function enterBill(shopId, body) {
     const before = enteredBefore(shopId, { supplierId: known?.id ?? -1, supplier, number, total });
     if (before && (before.exact || body.again !== true)) throw fail(409, "الفاتورة داخلة من قبل", { before });
     const existed = new Set(all("SELECT id FROM products WHERE shop_id = ? AND active = 1", shopId).map((p) => p.id));
-    const r = savePurchase(shopId, { supplier, invoice_no: number, items: items.map(({ written, code, ...i }) => i), paid: paid / 100, discount: discount / 100 });
+    for (const i of items) if (i.kind) Object.assign(i, kindFor(shopId, i));
+    const r = savePurchase(shopId, { supplier, invoice_no: number, items: items.map(({ written, code, kind, parent, ...i }) => i), paid: paid / 100, discount: discount / 100 });
     const bill = one("SELECT supplier_id, invoice_no FROM supplier_ledger WHERE id = ?", r.invoice_id);
     r.lines.forEach((l, i) => remember(shopId, bill.supplier_id, l.product_id, items[i]));
     const fresh = new Map(r.lines.filter((l) => !existed.has(l.product_id)).map((l) => [l.product_id, l.name]));
     return { id: r.invoice_id, number: bill.invoice_no, supplier_id: bill.supplier_id, supplier, total, paid, discount, debt: agorot(r.debt_now), added: [...fresh].map(([id, name]) => ({ id, name })), priced: items.filter((i) => i.sell_price).length };
   });
+}
+
+/** صنف الموديل تحت منتجه، موجود أو جديد. الجديد بيوخذ قسم المنتج وصورته، وإذا المنتج معروض بينعرض معه */
+function kindFor(shopId, { name, kind, parent, category, unit_cost, sell_price }) {
+  const same = parent ?? one("SELECT p.* FROM products p LEFT JOIN store_items s ON s.product_id = p.id WHERE p.shop_id = ? AND p.active = 1 AND p.parent_id IS NULL AND s.product_id IS NULL AND p.name = ?", shopId, name);
+  const root = same ?? addProduct(shopId, { name, category, cost_price: unit_cost, sell_price, online: 0 });
+  const find = () => all("SELECT * FROM products WHERE shop_id = ? AND active = 1 AND parent_id = ? ORDER BY id DESC", shopId, root.id).find((k) => isModel(k.kind, modelKey(kind)));
+  let product = find();
+  if (!product) {
+    addKinds(shopId, root.id, { kinds: [{ name: kind, quantity: 0, cost_price: unit_cost, ...(sell_price ? { sell_price } : {}) }] });
+    product = find();
+  }
+  return { product_id: product.id, name: product.name };
 }
 
 /** الاسم والباركود اللي بفاتورة المورد ← منتجنا، فالمرة الجاي ما بنسأل. والمنتج بدون باركود بياخد هاد إذا فاضي */

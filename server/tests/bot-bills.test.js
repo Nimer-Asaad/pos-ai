@@ -14,7 +14,7 @@ process.env.STORE_BOT_KEY = "bot-secret";
 const { one, run } = await import("../src/db.js");
 const { createShop } = await import("../src/business/shops.js");
 const { addKinds, addProduct, getProduct } = await import("../src/business/inventory.js");
-const { checkBill, enterBill, payBill, undoBill } = await import("../src/business/bot-bills.js");
+const { modelKey, checkBill, enterBill, payBill, undoBill } = await import("../src/business/bot-bills.js");
 const { addSupplier, supplierDebt } = await import("../src/business/suppliers.js");
 const { purchaseDetails, savePurchase } = await import("../src/business/shop-suppliers.js");
 const { operations, undo } = await import("../src/business/undo.js");
@@ -194,4 +194,28 @@ test("سعر البيع مع الصنف: بيتغيّر للموجود وبين�
   assert.deepEqual([fresh.sell_price, fresh.cost_price, fresh.quantity, fresh.online], [35, 20, 1, 0]);
   undoBill(shop, "pieces");
   assert.deepEqual([getProduct(shop, old.id).sell_price, getProduct(shop, old.id).quantity], [10, 1]);
+});
+
+test("موديلات اللزقات والجفرات: الموجود بينعرف كيف ما انكتب، والجديد بينزل تحت منتجه", () => {
+  assert.deepEqual(["15 برو ماكس", "iPhone 15 Pro Max", "ايفون 15 برو ماكس", "15promax"].map(modelKey), Array(4).fill("15promax"));
+  assert.notEqual(modelKey("15 برو"), modelKey("15 برو ماكس"));
+  const shop = newShop(), glass = addProduct(shop, { name: "لزقة شاشة زجاج", category: "لزقات", cost_price: 3, sell_price: 15, quantity: 0 });
+  addProduct(shop, { name: "لزقة شاشة ايفون 11", cost_price: 3, sell_price: 15, quantity: 0 });
+  addKinds(shop, glass.id, { kinds: [{ name: "14 Pro Max", quantity: 2 }, { name: "13/14", quantity: 1 }] });
+  const line = (kind) => ({ name: "لزقة", code: "", kind });
+  const { lines, categories } = checkBill(shop, { lines: [line("14 برو ماكس"), line("15 برو ماكس"), line("14")] });
+  assert.deepEqual(lines.map((l) => l.roots.map((r) => [r.name, r.match?.kind ?? null])), [[["لزقة شاشة زجاج", "14 Pro Max"]], [["لزقة شاشة زجاج", null]], [["لزقة شاشة زجاج", "13/14"]]]);
+  assert.deepEqual([lines[1].category, categories], ["لزقات", ["لزقات"]]);
+
+  const r = enterBill(shop, bill({ key: "models", number: "", lines: [
+    { name: "لزقة", kind: "15 برو ماكس", parent_id: glass.id, quantity: 5, price: 500, sell: 2000 }, { name: "لزقة", kind: "14 برو ماكس", parent_id: glass.id, quantity: 3, price: 500, sell: 2000 },
+    { name: "كفر سيليكون", kind: "14", category: "كفرات", quantity: 1, price: 700, sell: 2500 }, { name: "كفر سيليكون", kind: "15", category: "كفرات", quantity: 2, price: 700, sell: 2500 },
+  ] }));
+  assert.deepEqual(r.added.map((p) => p.name), ["لزقة شاشة زجاج - 15 برو ماكس", "كفر سيليكون - 14", "كفر سيليكون - 15"]);
+  const [fifteen, a, b] = r.added.map(({ id }) => getProduct(shop, id));
+  assert.deepEqual([fifteen.parent_id, fifteen.quantity, fifteen.sell_price, fifteen.category], [glass.id, 5, 20, "لزقات"]);
+  assert.deepEqual([a.parent_id === b.parent_id, a.category, a.online, b.quantity], [true, "كفرات", 0, 2]);
+  assert.equal(one("SELECT quantity FROM products WHERE parent_id = ? AND kind = '14 Pro Max'", glass.id).quantity, 5);
+  undoBill(shop, "models");
+  assert.equal(one("SELECT COUNT(*) AS n FROM products WHERE shop_id = ? AND active = 1 AND name LIKE '%15%'", shop).n, 0);
 });
