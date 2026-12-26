@@ -13,6 +13,9 @@ export default function Reports() {
   const [range, setRange] = useState<Range | null>(null);
   const { data: r, error } = useLoad(() => api.get<Report>(`/pos/report${range ? `?from=${range.from}&to=${range.to}` : ""}`), [range]);
   const row = (label: string, value: number, note?: string) => <tr><td>{label}{note && <small className="muted"> · {note}</small>}</td><td className={value < 0 ? "bad" : ""}>{m(value)}</td></tr>;
+  // سدد أكثر ما أخذ بهاي الفترة: الفرق بيرجعله
+  const taken = ({ took, paid }: Report["split"]["taken"]["owner"]) => (took > 0 || paid > 0) && row(took >= paid ? "أخذ من المحل" : "سدد للمحل", round(paid - took), took > 0 && paid > 0 ? `أخذ ${m(took)} وسدد ${m(paid)}` : undefined);
+  const left = (name: string, value: number) => <div className="total-line"><span>الباقي لـ{name}</span><span className={`total ${value < 0 ? "bad" : "good"}`}>{m(value)}</span></div>;
   return (
     <>
       <div className="toolbar"><h1>تقارير المحل</h1></div>
@@ -48,11 +51,16 @@ export default function Reports() {
               <h3>قسمة الربح</h3>
               <table><tbody>
                 {row(r.split.worker, r.split.third, "الثلث")}
+                {taken(r.split.taken.worker)}
+              </tbody></table>
+              {left(r.split.worker, r.split.worker_left)}
+              <table><tbody>
                 {row(r.split.owner, r.split.two_thirds, "الثلثين")}
                 {r.split.expenses.map((e) => <tr key={e.id}><td>{e.name}<small className="muted"> · مصروف {e.local_date}</small></td><td className="bad">-{m(e.amount)}</td></tr>)}
+                {taken(r.split.taken.owner)}
               </tbody></table>
-              <div className="total-line"><span>الباقي لـ{r.split.owner} بعد المصاريف</span><span className={`total ${r.split.left < 0 ? "bad" : "good"}`}>{m(r.split.left)}</span></div>
-              <p className="muted">المصاريف كلها من حصة {r.split.owner}. {r.split.spent > 0 ? `مجموعها ${m(r.split.spent)}. ` : "ما في مصاريف بهاي الفترة. "}<Link to="/shop/accounts">سجّل مصروف أو شوف الحسابات ←</Link></p>
+              {left(r.split.owner, r.split.owner_left)}
+              <p className="muted">اللي أخذه كل واحد بهاي الفترة بينخصم من حصته. المصاريف كلها من حصة {r.split.owner}. {r.split.spent > 0 ? `مجموعها ${m(r.split.spent)}. ` : "ما في مصاريف بهاي الفترة. "}<Link to="/shop/accounts">سجّل مصروف أو شوف الحسابات ←</Link></p>
             </div>
             <div className="card"><h3>الدفع بالمحل والصيانة</h3><table><tbody>
               {Object.entries(r.methods).map(([k, n]) => <tr key={k}><td>{METHODS[k] ?? k}</td><td>{m(n)}</td></tr>)}

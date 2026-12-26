@@ -139,9 +139,9 @@ test("قسمة الربح: المصاريف من حصة صاحب المحل بس
   await call("POST", "/pos/expenses", { name: "كهربا", amount: 20 });
   await call("POST", "/pos/online-expenses", { name: "إعلان", amount: 7 });
   const { total, split } = await report();
-  assert.deepEqual([total, split.owner, split.worker, split.third, split.two_thirds, split.spent, split.left], [100, "صاحب", "شغيل", 33.33, 66.67, 20, 46.67]);
+  assert.deepEqual([total, split.owner, split.worker, split.third, split.two_thirds, split.spent, split.owner_left, split.worker_left], [100, "صاحب", "شغيل", 33.33, 66.67, 20, 46.67, 33.33]);
   await call("DELETE", "/pos/expenses/" + split.expenses[0].id);
-  assert.equal((await report()).split.left, 66.67);
+  assert.equal((await report()).split.owner_left, 66.67);
   await assert.rejects(call("POST", "/pos/expenses", { name: "", amount: 5 }), /عن شو/);
 });
 
@@ -188,4 +188,22 @@ test("شحنة برا المحل أو خدمة دين على أي زبون: ال
   assert.deepEqual([drawer(), (await day()).services.find((x) => x.id === s.id).owed], [paid, 0]);
   await mark(["1", "2"], who);
   assert.equal((await report()).customers_owe, 20);
+});
+
+test("قسمة الربح: اللي أخذه كل واحد بينخصم من حصته بفترته، والربح ما بيتغيّر", async () => {
+  const { shop, call, owner, worker, report, op, sync } = await start();
+  sync([op("1", { amount: 100, cost: 10, profit: 90 }), op("2", { amount: 87, cost: 87, profit: 0 })]);
+  const take = (p, x) => call("POST", "/pos/partners/" + p.id, x);
+  await take(owner, { kind: "cash", amount: 25 });
+  await take(worker, { kind: "cash", amount: 10 });
+  await call("POST", "/pos/services/mark", { ops: [{ provider: "telelink", ref: "2" }], partner: worker.id });
+  await take(worker, { kind: "payment", amount: 87 });
+  await call("POST", "/pos/expenses", { name: "كهربا", amount: 20 });
+  const { total, split } = await report();
+  assert.deepEqual([total, split.third, split.two_thirds, split.taken], [90, 30, 60, { owner: { took: 25, paid: 0 }, worker: { took: 97, paid: 87 } }]);
+  assert.deepEqual([split.worker_left, split.owner_left], [20, 15]);
+  // حركة من شهر ثاني ما بتدخل بهاد التقرير، وبتدخل بتقرير شهرها بس
+  run("UPDATE partner_entries SET local_date = '2020-01-05' WHERE shop_id = ? AND partner_id = ?", shop, owner.id);
+  assert.equal((await report()).split.owner_left, 40);
+  assert.equal((await call("GET", "/pos/report?from=2020-01-01&to=2020-01-31")).split.owner_left, -25);
 });

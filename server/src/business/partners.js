@@ -99,12 +99,26 @@ export function removeShopExpense(shopId, id) {
   if (!run("DELETE FROM expenses WHERE shop_id = ? AND id = ?", shopId, id).changes) throw new Error("المصروف مش موجود");
 }
 
+/** شو أخذ الواحد من المحل بهاي الفترة وشو سدد. كل حركة بتنحسب بيومها، فما بتنخصم من حصة شهرين */
+function takenBy(partner, from, to) {
+  const r = partner && one(`SELECT IFNULL(SUM(CASE WHEN kind <> 'payment' THEN amount END), 0) AS took, IFNULL(SUM(CASE WHEN kind = 'payment' THEN amount END), 0) AS paid FROM (
+      SELECT kind, amount, local_date AS day FROM partner_entries WHERE partner_id = ?
+      UNION ALL SELECT 'topup', k.amount, substr(o.at, 1, 10) FROM ${MARKS} WHERE k.partner_id = ?
+    ) WHERE day BETWEEN ? AND ?`, partner.id, partner.id, from, to);
+  return { took: round2(r?.took ?? 0), paid: round2(r?.paid ?? 0) };
+}
+
 /**
  * قسمة ربح المحل: الثلث للي بيشتغل، والثلثين لصاحب المحل، والمصاريف كلها من حصته هو.
+ * واللي أخذه كل واحد من المحل (ناقص اللي سدده) بينخصم من حصته هو. ربح المحل نفسه ما بيتغيّر.
  * إذا اتفقوا على ميزانية للمصاريف، هون بس بتتغيّر القسمة.
  */
 export function splitProfit(shopId, from, to, total) {
   const cents = agorot(total), third = Math.round(cents / 3), expenses = shopExpenses(shopId, from, to), spent = expenses.reduce((n, e) => n + agorot(e.amount), 0);
-  const name = Object.fromEntries(partners(shopId).map((p) => [p.role, p.name]));
-  return { owner: name.owner ?? "صاحب المحل", worker: name.worker ?? "الثلث", third: third / 100, two_thirds: (cents - third) / 100, expenses, spent: round2(spent / 100), left: (cents - third - spent) / 100 };
+  const by = Object.fromEntries(partners(shopId).map((p) => [p.role, p])), owner = takenBy(by.owner, from, to), worker = takenBy(by.worker, from, to);
+  const owes = (x) => agorot(x.took) - agorot(x.paid);
+  return {
+    owner: by.owner?.name ?? "صاحب المحل", worker: by.worker?.name ?? "الثلث", third: third / 100, two_thirds: (cents - third) / 100, expenses, spent: round2(spent / 100),
+    taken: { owner, worker }, owner_left: (cents - third - spent - owes(owner)) / 100, worker_left: (third - owes(worker)) / 100,
+  };
 }
