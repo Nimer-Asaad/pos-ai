@@ -182,3 +182,16 @@ test("المسارات بسر البوت بس", async () => {
   assert.equal((await send("undo", { key: "wamid.A" })).status, 200);
   server.close();
 });
+
+test("سعر البيع مع الصنف: بيتغيّر للموجود وبينحط للجديد، والتراجع بيرجّعه", () => {
+  const shop = newShop(), old = addProduct(shop, { name: "كيبل S01T", cost_price: 2, sell_price: 10, quantity: 1 }), kept = addProduct(shop, { name: "شاحن", cost_price: 5, sell_price: 20, quantity: 0 });
+  const lines = [{ product_id: old.id, name: "كيبل S01T", quantity: 2, price: 300, sell: 1250 }, { product_id: kept.id, name: "شاحن", quantity: 1, price: 600 }, { name: "سماعة P9", quantity: 1, price: 2000, sell: 3500 }];
+  refused(() => enterBill(shop, bill({ key: "bad", lines: [{ ...lines[0], sell: 0 }] })), 400);
+  const r = enterBill(shop, bill({ key: "pieces", number: "", lines, paid: 1000 }));
+  assert.deepEqual([r.total, r.debt, r.priced], [3200, 2200, 2]);
+  const fresh = getProduct(shop, r.added[0].id);
+  assert.deepEqual([old.id, kept.id].map((id) => getProduct(shop, id).sell_price), [12.5, 20]);
+  assert.deepEqual([fresh.sell_price, fresh.cost_price, fresh.quantity, fresh.online], [35, 20, 1, 0]);
+  undoBill(shop, "pieces");
+  assert.deepEqual([getProduct(shop, old.id).sell_price, getProduct(shop, old.id).quantity], [10, 1]);
+});
