@@ -9,7 +9,7 @@ import { allInShop, enough, getCustomerOrder, parseAreas, saveCustomerOrder } fr
 import { getShop } from "./business/shops.js";
 import { checkBill, enterBill, payBill, undoBill } from "./business/bot-bills.js";
 import { enterReturn, openReturns, settleReturn } from "./business/bot-returns.js";
-import { deskDebts, deskRepairs, deskReport, deskStatement, deskWanted } from "./business/bot-desk.js";
+import { deskDebts, deskMoves, deskPaper, deskRepairs, deskReport, deskStatement, deskWanted } from "./business/bot-desk.js";
 import { decidePayment, findPeople, payPerson, reportPayment, waitingPayments, workersForBot } from "./business/bot-payments.js";
 import { PLAIN } from "./business/inventory.js";
 import { onlineTwins } from "./business/twins.js";
@@ -318,7 +318,7 @@ export function storeRoutes(router) {
     ["bot-returns/open", openReturns], ["bot-returns/enter", enterReturn], ["bot-returns/settle", settleReturn],
     ["bot-payments/workers", workersForBot], ["bot-payments/people", findPeople], ["bot-payments/pay", payPerson], ["bot-payments/report", reportPayment],
     ["bot-payments/waiting", (shopId) => ({ payments: waitingPayments(shopId) })], ["bot-payments/decide", (shopId, body) => decidePayment(shopId, body, true)],
-    ["bot-desk/report", deskReport], ["bot-desk/debts", deskDebts], ["bot-desk/statement", deskStatement], ["bot-desk/wanted", deskWanted], ["bot-desk/repairs", deskRepairs]])
+    ["bot-desk/report", deskReport], ["bot-desk/debts", deskDebts], ["bot-desk/statement", deskStatement], ["bot-desk/wanted", deskWanted], ["bot-desk/repairs", deskRepairs], ["bot-desk/moves", deskMoves], ["bot-desk/paper", deskPaper]])
     router.post("/" + path, botOnly, express.json({ limit: "256kb" }), (req, res) => {
       const shop = openShop();
       if (!shop) return res.status(503).json({ error: "المتجر غير متاح" });
