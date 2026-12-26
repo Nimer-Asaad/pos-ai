@@ -130,7 +130,7 @@ export default function Accounts() {
   return (
     <>
       <div className="toolbar"><h1>الحسابات والمصاريف</h1><span className="spacer" />{!!data?.partners.length && <button className="ghost" onClick={() => setNames(!names)}>عدّل الأسماء</button>}</div>
-      <p className="muted">كل إشي أخذه الواحد من المحل على اسمه: شحن من برا، بضاعة بسعر التكلفة، وكاش من الجارور. وبيسدد كامل أو جزء.</p>
+      <p className="muted">كل إشي أخذه الواحد من المحل على اسمه: شحن من برا، بضاعة بسعر التكلفة، وكاش من الجارور. بينخصم من حصته بقسمة الربح، وبيسدد كامل أو جزء.</p>
       <ErrorBox error={error} />
       {!data && !error && <Skeleton />}
       {data && (names || !data.partners.length) && <Names partners={data.partners} onSaved={saved} />}

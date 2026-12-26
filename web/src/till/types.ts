@@ -76,7 +76,7 @@ export interface PartnerEntry {
   id: number | null; provider: string | null; ref: string | null; kind: "goods" | "cash" | "payment" | "topup"; name: string | null; quantity: number | null; amount: number; note: string | null; phone: string | null; local_date: string;
 }
 export interface Expense { id: number; name: string | null; amount: number; local_date: string }
-export interface Split { owner: string; worker: string; third: number; two_thirds: number; expenses: Expense[]; spent: number; left: number }
+export interface Split { owner: string; worker: string; third: number; two_thirds: number; expenses: Expense[]; spent: number; /** اللي أخذه كل واحد بالفترة واللي سدده */ taken: Record<"owner" | "worker", { took: number; paid: number }>; owner_left: number; worker_left: number }
 export interface ServicesDay { today: string; date: string; balances: Balance[]; services: (Service & { counted: boolean; op_ref: string | null; /** قديش ضل دين منها، وفاضي = ما كانت دين */ owed: number | null })[]; site_ops: SiteOp[]; partners: Partner[] }
 interface Totals { count: number; total: number; profit: number; discount: number; unpaid: number }
 export interface Report {
