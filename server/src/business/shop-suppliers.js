@@ -6,10 +6,10 @@ import { getShop } from "./shops.js";
 import { addSupplier, getSupplier, recordPurchase, recordSupplierPayment, supplierDebt } from "./suppliers.js";
 import { swapsOf } from "./vouchers.js";
 
-/** سطور فاتورة شراء، وكم رجع من كل سطر */
+/** سطور فاتورة شراء، وكم رجع من كل سطر. product وkind للصنف (موديل أو لون)، مشان الأصناف تبيّن تحت منتجها. */
 const linesOf = (invoiceId) => all(
-  `SELECT l.id, l.product_id, p.name, l.quantity, l.unit_cost, (SELECT IFNULL(SUM(quantity),0) FROM purchase_returns WHERE line_id = l.id) AS returned
-   FROM supplier_prices l JOIN products p ON p.id = l.product_id WHERE l.ledger_id = ? AND l.kind = 'purchase' ORDER BY l.id`, invoiceId);
+  `SELECT l.id, l.product_id, p.name, r.name AS product, CASE WHEN r.id THEN p.kind END AS kind, l.quantity, l.unit_cost, (SELECT IFNULL(SUM(quantity),0) FROM purchase_returns WHERE line_id = l.id) AS returned
+   FROM supplier_prices l JOIN products p ON p.id = l.product_id LEFT JOIN products r ON r.id = p.parent_id WHERE l.ledger_id = ? AND l.kind = 'purchase' ORDER BY l.id`, invoiceId);
 
 export function supplierAccount(shopId, id) {
   const supplier = getSupplier(shopId, id);

@@ -24,7 +24,7 @@ function voucher(shopId, [source, row], read) {
   });
 }
 
-const line = ({ name, quantity, price }) => ({ name, quantity, price, sum: round2(quantity * price) });
+const line = ({ name, quantity, price, product, kind }) => ({ name, quantity, price, sum: round2(quantity * price), ...(product ? { product, kind } : {}) });
 /** مرتجع مش من فاتورة: القطعة مكتوبة بالملاحظة "2× كيبل" (bot-returns.js) */
 function noted({ note, amount }) {
   const text = (note || "بضاعة").replace(/[\u2068\u2069]/g, ""), [, quantity, name] = /^(\d+)× (.+)$/.exec(text) ?? [];
@@ -58,7 +58,7 @@ export function ledgerVoucher(shopId, id) {
       const off = one("SELECT amount FROM supplier_ledger WHERE id = ? AND supplier_id = ? AND kind = 'discount' AND note = 'خصم دفعة' AND created_at >= datetime(?, '-2 seconds')", l.id - 1, l.supplier_id, l.created_at);
       return { ...base, kind: "out", discount: off?.amount ?? 0 };
     }
-    const items = all("SELECT p.name, r.quantity, l.unit_cost AS price FROM purchase_returns r JOIN supplier_prices l ON l.id = r.line_id JOIN products p ON p.id = l.product_id WHERE r.ledger_id = ? ORDER BY r.rowid", l.id);
+    const items = all("SELECT p.name, m.name AS product, p.kind, r.quantity, l.unit_cost AS price FROM purchase_returns r JOIN supplier_prices l ON l.id = r.line_id JOIN products p ON p.id = l.product_id LEFT JOIN products m ON m.id = p.parent_id WHERE r.ledger_id = ? ORDER BY r.rowid", l.id);
     return { ...base, kind: "return", lines: items.length ? items.map(line) : [noted(l)] };
   });
 }
@@ -70,7 +70,7 @@ export function purchasePaper(shopId, id) {
   const withIt = (kind) => one("SELECT IFNULL(SUM(amount),0) AS n FROM supplier_ledger WHERE invoice_id = ? AND kind = ? AND created_at <= datetime(?, '+2 seconds')", id, kind, l.created_at).n;
   const { before } = one("SELECT IFNULL(SUM(CASE WHEN kind IN ('purchase','adjust') THEN amount ELSE -amount END),0) AS before FROM supplier_ledger WHERE shop_id = ? AND supplier_id = ? AND id < ?", shopId, l.supplier_id, id);
   const paid = withIt("payment"), discount = withIt("discount");
-  const lines = all("SELECT p.name, l.quantity, l.unit_cost AS price FROM supplier_prices l JOIN products p ON p.id = l.product_id WHERE l.ledger_id = ? AND l.kind = 'purchase' ORDER BY l.id", id).map(line);
+  const lines = all("SELECT p.name, r.name AS product, p.kind, l.quantity, l.unit_cost AS price FROM supplier_prices l JOIN products p ON p.id = l.product_id LEFT JOIN products r ON r.id = p.parent_id WHERE l.ledger_id = ? AND l.kind = 'purchase' ORDER BY l.id", id).map(line);
   return { number: l.invoice_no, kind: "purchase", name: l.supplier, amount: l.amount, discount, paid, debt: round2(before + l.amount - paid - discount), lines, date: l.local_date };
 }
 

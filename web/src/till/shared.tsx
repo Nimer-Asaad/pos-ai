@@ -75,3 +75,13 @@ export function CustomerFields({ value, onChange, people, need }: { value: Who; 
     </div>
   );
 }
+
+interface Kindly { name: string; product?: string | null; kind?: string | null }
+/** أصناف نفس المنتج ورا بعض، واسمه مرة وحدة فوقهم. head = سطر الاسم، وlabel = اللي بينكتب عالسطر. */
+export function byProduct<T extends Kindly>(lines: T[]): ({ head: string; size: number } | { line: T; label: string; inside: boolean })[] {
+  const groups = new Map<string, T[]>();
+  for (const l of lines) groups.set(l.product ?? l.name, [...(groups.get(l.product ?? l.name) ?? []), l]);
+  return [...groups].flatMap(([head, all]) => all.some((l) => l.kind)
+    ? [{ head, size: all.length }, ...all.map((line) => ({ line, label: line.kind ?? "بدون موديل", inside: true }))]
+    : all.map((line) => ({ line, label: line.name, inside: false })));
+}

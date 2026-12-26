@@ -160,13 +160,15 @@ export default function Inventory({ shop }: { shop?: boolean }) {
   const [edit, setEdit] = useState<Product | "new" | null>(null);
   const [pick, setPick] = useState(shop ? { ...ALL, state: "موجودة عندك" } : ALL);
   // بضاعة Ovi تقليد، فما بتنحسب على الشركة اللي اسمها مكتوب عليها
-  const facts = useMemo(() => (data || []).map((p) => ({
+  // منتج كل قطعه موزعة عالأصناف: سطر "عادي 0" ما إله لزوم، والتعديل عليه من "عدّل المنتج"
+  const bases = useMemo(() => new Map((data || []).filter((p) => p.supplied === null && p.parent_id === null && p.choices > 1 && p.quantity === 0 && !p.held).map((p) => [p.card, p])), [data]);
+  const facts = useMemo(() => (data || []).filter((p) => bases.get(p.card) !== p).map((p) => ({
     p, supplier: p.supplier || NOBODY, brand: p.supplier === "Ovi Mobile" ? "" : brandOf(p), category: p.category || "", kind: kindOf(p.card_name),
     seen: p.online === 0 ? "مخفية" : "ظاهرة",
     // الفلتر على منتجات المحل بس، مشان كل زوج يبين مرة
     twin: p.supplied !== null ? "" : twinsBy.get(p.id)?.some((t) => t.same === null) ? TWINS[0] : twinsBy.has(p.id) ? TWINS[1] : "",
     state: p.stopped ? "إنت علّمتها غير متوفرة" : p.quantity > 0 ? "موجودة عندك" : p.supplied ? "بمستودع الشركة" : "خلصانة",
-  })), [data, twinsBy]);
+  })), [data, bases, twinsBy]);
   const keys = Object.keys(ALL) as (keyof typeof ALL)[];
   const fits = (f: (typeof facts)[number], skip?: keyof typeof ALL) => (!mine || f.p.supplied === null) && keys.every((k) => k === skip || !pick[k] || f[k] === pick[k]);
   // كل منتج مرة وحدة، ومعه أصنافه اللي بتناسب البحث والفلتر
@@ -197,7 +199,7 @@ export default function Inventory({ shop }: { shop?: boolean }) {
     if (!confirm([`عرض ${ready.length} منتج من هاي الصفحة للزباين؟`, left && `${left} للفرز بضلوا مخفيين.`, free && `${free} منهم بدون سعر.`, "بتقدر ترجّعها من سجل العمليات."].filter(Boolean).join("\n"))) return;
     setShowing(true);
     try {
-      await api.post("/products/show", { ids: ready.flat().map((p) => p.id) });
+      await api.post("/products/show", { ids: ready.flatMap((g) => [...g, ...(bases.has(g[0].card) ? [bases.get(g[0].card)!] : [])]).map((p) => p.id) });
       toast(`✅ صار ${ready.length} منتج ظاهر للزباين`);
       reload();
     } catch (e) { toast((e as Error).message); }
@@ -208,7 +210,7 @@ export default function Inventory({ shop }: { shop?: boolean }) {
   const [finding, setFinding] = useState<Product | null>(null);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   // البحث اللي بيلاقي موديل أو كم موديل من المنتج بيفتحه لحاله
-  const isOpen = (g: Product[]) => opened[g[0].card] ?? (g.length < g[0].choices && g.length <= 5);
+  const isOpen = (g: Product[]) => opened[g[0].card] ?? (g.length < g[0].choices - (bases.has(g[0].card) ? 1 : 0) && g.length <= 5);
   const range = (values: number[]) => {
     const real = values.filter((v) => v > 0);
     if (!real.length) return "";
@@ -250,26 +252,30 @@ export default function Inventory({ shop }: { shop?: boolean }) {
     </tr>
   );
   const grouped = (g: Product[]) => {
-    const p = g[0], open = isOpen(g), stopped = g.every((x) => x.stopped), hidden = g.every((x) => x.online === 0), ready = g.filter((x) => !x.stopped && (x.quantity > 0 || x.supplied)).length;
+    const p = g[0], open = isOpen(g), own = p.supplied === null;
+    const root = bases.get(p.card), choices = p.choices - (root ? 1 : 0);
+    const stopped = g.every((x) => x.stopped), hidden = g.every((x) => x.online === 0), ready = g.filter((x) => !x.stopped && (x.quantity > 0 || x.supplied)).length;
     const toggle = () => setOpened({ ...opened, [p.card]: !open });
-    const part = g.length < p.choices;
-    const sure = () => !part || confirm(`التغيير على كل موديلات "${p.card_name}" الـ${p.choices}، مش بس الظاهر هون. تمام؟`);
+    const part = g.length < choices;
+    const sure = () => !part || confirm(`التغيير على كل موديلات "${p.card_name}" الـ${choices}، مش بس الظاهر هون. تمام؟`);
     return (
       <Fragment key={p.card}>
         <tr className="clickable" onClick={toggle}>
           <td className="wide">
             {photo(g.find((x) => x.image_url)?.image_url ?? null, p.card_name)}{p.card_name}{" "}
             <button className="models" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle(); }}>
-              {part ? `${g.length} من ${p.choices}` : p.choices} {p.supplied === null ? "أصناف" : "موديل"} {open ? <ChevronDown size={15} /> : <ChevronLeft size={15} />}
+              {part ? `${g.length} من ${choices}` : choices} {own ? (choices === 1 ? "صنف" : "أصناف") : "موديل"} {open ? <ChevronDown size={15} /> : <ChevronLeft size={15} />}
             </button>
+            {own && !open && <small className="muted from">{g.slice(0, 8).map((x) => `${(x.model || x.name).replace(/ /g, "\u00a0")}:\u00a0\u2066${x.quantity}\u2069`).join(" · ")}{g.length > 8 && ` · و${g.length - 8} غيرهم`}</small>}
             {p.tag && <span className="badge good">{TAGS[p.tag]}</span>}{hidden && unhide("اعرضه كله للزباين", () => { if (pick.seen || sure()) void show(p, true, true); })}{from(p)}{twinLines(g)}
           </td>
           <td>{p.category}</td>
-          <td>{stopped ? <span className="badge bad">غير متوفر (إنت علّمته)</span> : ready === g.length ? <span className="badge good">كله متوفر</span> : ready ? <span className="badge">متوفر {ready} من {g.length}</span> : <span className="badge bad">غير متوفر</span>}</td>
+          <td>{stopped ? <span className="badge bad">غير متوفر (إنت علّمته)</span> : own && ready ? <span className="badge good">عندك {g.reduce((n, x) => n + Math.max(0, x.quantity), 0)}</span> : ready === g.length ? <span className="badge good">كله متوفر</span> : ready ? <span className="badge">متوفر {ready} من {g.length}</span> : <span className="badge bad">غير متوفر</span>}</td>
           <td>{range(g.map((x) => x.cost_price)) || "—"}</td><td>{range(g.map((x) => x.sell_price)) || <span className="badge warn">بدون سعر</span>}</td>
           <td>{profits(g)}</td>
           <td className="acts">
-            {p.supplied === null && <button onClick={(e) => { e.stopPropagation(); setAdding(p); }}>+ أصناف</button>}
+            {own && <button onClick={(e) => { e.stopPropagation(); setAdding(p); }}>+ أصناف</button>}
+            {root && <button onClick={(e) => { e.stopPropagation(); setEdit(root); }}>عدّل المنتج</button>}
             <button onClick={(e) => {
               e.stopPropagation();
               if (sure()) void mark(p, true, stopped);

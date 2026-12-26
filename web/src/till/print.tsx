@@ -3,7 +3,7 @@ import qrcode from "qrcode-generator";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Shop } from "../types";
-import { localPhone, METHODS, noteOf, round, when } from "./shared";
+import { byProduct, localPhone, METHODS, noteOf, round, when } from "./shared";
 import type { Account, Entry, Profile, PurchaseBill, Receipt, Repair, Sale, Voucher } from "./types";
 
 let root: Root | null = null;
@@ -57,11 +57,15 @@ function Paper({ shop, kind, title, who, date, children }: { shop: Shop; kind: s
 }
 const person = (name: string | null, phone: string | null) => (name || phone ? <>{name} <bdi dir="ltr" className="r-phone">{localPhone(phone)}</bdi></> : null);
 
-interface Goods { name: string; quantity?: number | null; price?: number | null; sum: number }
+interface Goods { name: string; product?: string | null; kind?: string | null; quantity?: number | null; price?: number | null; sum: number }
 const Items = ({ lines }: { lines: Goods[] }) => lines.length > 0 && (
   <table className="r-items">
     <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>المجموع</th></tr></thead>
-    <tbody>{lines.map((l, i) => <tr key={i}><td>{l.name}</td><td>{l.quantity != null && plain(l.quantity)}</td><td>{!!l.price && plain(l.price)}</td><td>{plain(l.sum)}</td></tr>)}</tbody>
+    <tbody>{byProduct(lines).map((r, i) => {
+      if ("head" in r) return <tr key={i} className="r-group"><td colSpan={4}>{r.head}</td></tr>;
+      const l = r.line;
+      return <tr key={i}><td className={r.inside ? "r-kind" : undefined}>{r.label}</td><td>{l.quantity != null && plain(l.quantity)}</td><td>{!!l.price && plain(l.price)}</td><td>{plain(l.sum)}</td></tr>;
+    })}</tbody>
   </table>
 );
 
@@ -187,7 +191,7 @@ export function printPurchase(shop: Shop, b: PurchaseBill) {
   const m = (n: number, sign?: string) => cash(n, shop, sign);
   void print(
     <Paper shop={shop} kind="فاتورة شراء" title={`فاتورة شراء \u2068${b.invoice_no ?? `#${b.id}`}\u2069`} who={b.supplier} date={when(b.created_at)}>
-      <Items lines={b.lines.map((l) => ({ name: l.name, quantity: l.quantity, price: l.unit_cost, sum: l.quantity * l.unit_cost }))} />
+      <Items lines={b.lines.map((l) => ({ name: l.name, product: l.product, kind: l.kind, quantity: l.quantity, price: l.unit_cost, sum: l.quantity * l.unit_cost }))} />
       <Line label="الإجمالي" value={m(b.amount)} />
       {b.returned > 0 && <Line label="رجع للمورد" value={m(b.returned, "−")} />}
       {b.discount > 0 && <Line label="الخصم" value={m(b.discount, "−")} />}

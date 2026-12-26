@@ -104,6 +104,15 @@ test("الإدخال: مخزون وتكلفة ودين، والجديد مخفي
   assert.deepEqual(checkBill(shop, bill()).lines.map((l) => l.known.id), [old.id, fresh.id]);
 });
 
+test("أسطر الفاتورة بتعرف منتجها وصنفها، للورقة", async () => {
+  const { purchasePaper } = await import("../src/business/vouchers.js");
+  const shop = newShop(), root = addProduct(shop, { name: "حماية شاشة", quantity: 0, sell_price: 30 });
+  const r = enterBill(shop, bill({ key: "G", number: "G1", total: undefined, lines: [{ name: "شاحن", quantity: 1, price: 1000 }, ...["17", "15"].map((model) => ({ name: "حماية شاشة", quantity: 2, price: 1000, parent_id: root.id, kind: model }))] }));
+  assert.deepEqual(r.lines.map((l) => [l.product, l.kind]), [[null, null], ["حماية شاشة", "17"], ["حماية شاشة", "15"]]);
+  assert.deepEqual(purchaseDetails(shop, r.id).lines.map((l) => [l.product, l.kind]), r.lines.map((l) => [l.product, l.kind]));
+  assert.deepEqual(purchasePaper(shop, r.id).lines.map((l) => [l.product, l.kind, l.sum]), [[undefined, undefined, 10], ["حماية شاشة", "17", 20], ["حماية شاشة", "15", 20]]);
+});
+
 test("فاتورة من البرنامج القديم: بضاعتها محسوبة، فبننبّه", () => {
   const shop = newShop();
   addSupplier(shop, { name: "الأمل" });

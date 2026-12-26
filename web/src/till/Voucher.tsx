@@ -5,6 +5,7 @@ import { useShop } from "../shop";
 import type { Shop } from "../types";
 import { ErrorBox, Modal, Skeleton } from "../ui";
 import { contactOf, plain, printVoucher, voucherText } from "./print";
+import { byProduct } from "./shared";
 import type { Voucher } from "./types";
 
 const FONT = '"IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif';
@@ -56,15 +57,21 @@ async function draw(shop: Shop, v: Voucher): Promise<string> {
     text("الصنف", RIGHT - 10, y + 34, { size: 25, color: BLUE });
     for (const [label, x] of [["الكمية", COUNT], ["السعر", PRICE], ["المجموع", SUM]] as const) text(label, x, y + 34, { size: 25, color: BLUE });
     y += 48;
-    v.lines.forEach((l, i) => {
-      const names = wrapped(l.name, RIGHT - COUNT - 40), h = 54 + (names.length - 1) * 34;
-      if (i % 2) box(STRIPE, 30, y, 1020, h);
-      names.forEach((n, k) => text(n, RIGHT - 10, y + 36 + k * 34, { size: 26, width: RIGHT - COUNT - 40 }));
+    // خط أزرق بيجمع أصناف كل منتج مع اسمه
+    let stripe = false, group: { top: number; left: number } | null = null;
+    for (const r of byProduct(v.lines)) {
+      if ("head" in r) { text(r.head, RIGHT - 10, y + 38, { size: 26, bold: true }); group = { top: y + 8, left: r.size }; y += 52; stripe = false; continue; }
+      const l = r.line, inset = r.inside ? 34 : 0, width = RIGHT - COUNT - 40 - inset;
+      const names = wrapped(r.label, width), h = 54 + (names.length - 1) * 34;
+      if (stripe) box(STRIPE, 30, y, 1020, h);
+      stripe = !stripe;
+      names.forEach((n, k) => text(n, RIGHT - 10 - inset, y + 36 + k * 34, { size: 26, width }));
       if (l.quantity !== null) text(plain(l.quantity), COUNT, y + 36, { size: 26 });
       if (l.price) text(plain(l.price), PRICE, y + 36, { size: 26, width: 140 });
       if (l.sum) text(plain(l.sum), SUM, y + 36, { size: 26, width: 140 });
       y += h;
-    });
+      if (group && !--group.left) { box(BLUE, 1045, group.top, 5, y - group.top - 6); group = null; stripe = false; }
+    }
     y += 24;
   }
   box(BLUE, 30, y, 1020, 3);

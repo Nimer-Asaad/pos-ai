@@ -200,7 +200,9 @@ export function enterBill(shopId, body) {
     const bill = one("SELECT supplier_id, invoice_no FROM supplier_ledger WHERE id = ?", r.invoice_id);
     r.lines.forEach((l, i) => remember(shopId, bill.supplier_id, l.product_id, items[i]));
     const fresh = new Map(r.lines.filter((l) => !existed.has(l.product_id)).map((l) => [l.product_id, l.name]));
-    return { id: r.invoice_id, number: bill.invoice_no, supplier_id: bill.supplier_id, supplier, total, paid, discount, debt: agorot(r.debt_now), added: [...fresh].map(([id, name]) => ({ id, name })), priced: items.filter((i) => i.sell_price).length };
+    return { id: r.invoice_id, number: bill.invoice_no, supplier_id: bill.supplier_id, supplier, total, paid, discount, debt: agorot(r.debt_now), added: [...fresh].map(([id, name]) => ({ id, name })), priced: items.filter((i) => i.sell_price).length,
+      // للورقة: كل صنف ومنتجه، بترتيب السطور
+      lines: r.lines.map((l) => ({ ...one("SELECT p.name, r.name AS product, CASE WHEN r.id THEN p.kind END AS kind FROM products p LEFT JOIN products r ON r.id = p.parent_id WHERE p.id = ?", l.product_id) })) };
   });
 }
 
