@@ -384,6 +384,15 @@ td.long {
 .chips select {
   width: auto;
 }
+.bill-group td {
+  font-weight: 700;
+}
+.bill-group td, .bill-kind {
+  border-inline-start: 4px solid var(--primary);
+}
+td.bill-kind {
+  padding-inline-start: 26px;
+}
 .bill-sum {
   display: grid;
   gap: 10px;

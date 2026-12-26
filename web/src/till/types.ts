@@ -36,7 +36,7 @@ export interface Entry {
   id: number; kind: "purchase" | "payment" | "discount" | "return" | "adjust"; amount: number; note: string | null; local_date: string; invoice_id: number | null; invoice_no: string | null;
   lines: PurchaseLine[];
 }
-export interface PurchaseLine { id: number; product_id: number; name: string; quantity: number; unit_cost: number; returned: number }
+export interface PurchaseLine { id: number; product_id: number; name: string; product: string | null; kind: string | null; quantity: number; unit_cost: number; returned: number }
 /** فاتورة شراء، أو دفعة للمورد مش على فاتورة */
 export interface PurchaseRow {
   id: number; kind: "purchase" | "payment"; amount: number; note: string | null; local_date: string; created_at: string; invoice_no: string | null;
@@ -49,7 +49,7 @@ export interface Account { supplier: Supplier; debt: number; swaps: SwapReturn[]
 /** out = دفعنا، in = قبضنا، return = مرتجع نزل حقه، swap = مرتجع بداله قطع. debt = بعد العملية، وفاضي = الحساب ما تغيّر. paid = اللي اندفع مع الفاتورة */
 export interface Voucher {
   number: number | string | null; kind: "out" | "in" | "return" | "swap" | "purchase"; name: string; amount: number; discount: number; paid?: number; debt: number | null; date: string;
-  lines: { name: string; quantity: number | null; price: number | null; sum: number }[];
+  lines: { name: string; product?: string; kind?: string; quantity: number | null; price: number | null; sum: number }[];
 }
 /** left = الموجود منه هسا، وauto = دخل لحاله لما خلص. best = أرخص سعر لنفس المنتج */
 export interface Wanted {

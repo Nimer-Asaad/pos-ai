@@ -8,7 +8,7 @@ import { ErrorBox, Field, Modal, Skeleton, toast, useForm, useLoad, useMoney } f
 import { Offers } from "./Offers";
 import { OldPurchases } from "./OldPurchases";
 import { printPurchase } from "./print";
-import { noteOf, round, useAction, useSettled, when } from "./shared";
+import { byProduct, noteOf, round, useAction, useSettled, when } from "./shared";
 import type { PurchaseBill, PurchaseRow, Supplier } from "./types";
 import { VoucherDialog } from "./Voucher";
 
@@ -116,9 +116,9 @@ export function PurchaseDialog({ id, onClose, onChange }: { id: number; onClose:
         <p className="muted">المورد: <b>{b.supplier}</b> · {when(b.created_at)}</p>
         {b.lines.length ? <div className="table-wrap"><table>
           <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>المجموع</th>{back && <th>كم بدك ترجّع؟</th>}</tr></thead>
-          <tbody>{b.lines.map((l) => (
-            <tr key={l.id}><td className="long">{l.name}</td><td>{l.quantity}{l.returned > 0 && <small className="muted"> رجع {l.returned}</small>}</td><td>{m(l.unit_cost)}</td><td>{m(round(l.quantity * l.unit_cost))}</td>
-              {back && <td><input type="number" min="0" max={l.quantity - l.returned} aria-label={`كم بدك ترجّع من ${l.name}`} value={back[l.id] ?? ""} placeholder="0" onChange={(e) => setBack({ ...back, [l.id]: e.target.value })} /></td>}</tr>
+          <tbody>{byProduct(b.lines).map((r) => "head" in r ? <tr key={r.head} className="bill-group"><td colSpan={back ? 5 : 4}>{r.head}</td></tr> : (
+            <tr key={r.line.id}><td className={r.inside ? "long bill-kind" : "long"}>{r.label}</td><td>{r.line.quantity}{r.line.returned > 0 && <small className="muted"> رجع {r.line.returned}</small>}</td><td>{m(r.line.unit_cost)}</td><td>{m(round(r.line.quantity * r.line.unit_cost))}</td>
+              {back && <td><input type="number" min="0" max={r.line.quantity - r.line.returned} aria-label={`كم بدك ترجّع من ${r.line.name}`} value={back[r.line.id] ?? ""} placeholder="0" onChange={(e) => setBack({ ...back, [r.line.id]: e.target.value })} /></td>}</tr>
           ))}</tbody>
         </table></div> : <p className="muted">{b.note}</p>}
         <div className="card bill-sum">
