@@ -19,7 +19,7 @@ const { openShift } = await import("../src/business/cash.js");
 const { saveRepair, setRepairStage } = await import("../src/business/shop-repairs.js");
 const { addShopExpense } = await import("../src/business/partners.js");
 const { payPerson } = await import("../src/business/bot-payments.js");
-const { deskDebts, deskRepairs, deskReport, deskStatement, deskWanted } = await import("../src/business/bot-desk.js");
+const { deskDebts, deskMoves, deskPaper, deskRepairs, deskReport, deskStatement, deskWanted } = await import("../src/business/bot-desk.js");
 const { publicRoutes } = await import("../src/storefront.js");
 const { localDate } = await import("../src/util.js");
 const { default: express } = await import("express");
@@ -93,6 +93,25 @@ test("النواقص والصيانة", () => {
   assert.deepEqual([count, ready, items[0].device, items[0].left, items[0].label], [1, 1, "سامسونج A15", 7000, "جاهز للتسليم"]);
 });
 
+test("دفعات وفواتير اليوم، وورقة كل وحدة", () => {
+  const { shop, today, supplier } = newShop(), day = { from: today, to: today };
+  savePurchase(shop, { supplier: "الأمل", invoice_no: "18", items: [{ name: "شاحن", quantity: 2, unit_cost: 30, sell_price: 50 }], paid: 20, discount: 5 });
+  payPerson(shop, { key: "k1", kind: "supplier", ref: supplier, amount: 5000 });
+  addDebt(shop, { customer_name: "سامي", amount: 40 });
+  payDebt(shop, { customer_name: "سامي", amount: 15 });
+  const m = deskMoves(shop, day), of = (source, name) => m.items.find((i) => i.source === source && i.name === name);
+  assert.deepEqual([m.bought, m.paid, m.collected, m.count], [56000, 7000, 1500, 4]);
+  assert.deepEqual([of("purchase", "الأمل").paid, of("purchase", "الأمل").number, of("purchase", "أبو أحمد").paid], [2000, "18", 0]);
+  const paper = (i) => deskPaper(shop, { source: i.source, id: i.id });
+  const bill = paper(of("purchase", "الأمل")), out = paper(of("supplier", "أبو أحمد")), got = paper(of("customer", "سامي"));
+  assert.deepEqual([bill.kind, bill.amount, bill.discount, bill.paid, bill.debt, bill.lines], ["purchase", 6000, 500, 2000, 3500, [{ name: "شاحن", product: null, kind: null, quantity: 2, price: 3000 }]]);
+  assert.deepEqual([out.kind, out.amount, out.debt, got.kind, got.amount, got.debt], ["out", 5000, 45000, "in", 1500, 2500]);
+  assert.deepEqual([paper(of("supplier", "أبو أحمد")).number, deskMoves(shop, { from: "2020-01-01", to: "2020-01-02" }).count], [out.number, 0]);
+  for (const bad of [undefined, { source: "x", id: 1 }, { source: "constructor", id: 1 }, { source: "purchase", id: "1" }]) status(() => deskPaper(shop, bad), 400);
+  status(() => deskPaper(newShop().shop, { source: "customer", id: of("customer", "سامي").id }), 404);
+  status(() => deskMoves(shop, { from: today }), 400);
+});
+
 test("المسارات بالمفتاح بس", async () => {
   const { shop, today } = newShop(), router = express.Router(), app = express();
   run("UPDATE shops SET catalog_enabled = id = ?", shop);
@@ -101,9 +120,9 @@ test("المسارات بالمفتاح بس", async () => {
   const server = app.listen(0);
   await new Promise((done) => server.once("listening", done));
   const send = (what, body, key = "bot-secret") => fetch(`http://127.0.0.1:${server.address().port}/api/bot-desk/${what}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
-  for (const [what, body] of [["report", { from: today, to: today }], ["debts", { kind: "supplier" }], ["statement", { kind: "supplier", ref: "0" }], ["wanted", {}], ["repairs", {}]]) {
+  for (const [what, body] of [["report", { from: today, to: today }], ["debts", { kind: "supplier" }], ["statement", { kind: "supplier", ref: "0" }], ["wanted", {}], ["repairs", {}], ["moves", { from: today, to: today }], ["paper", { source: "purchase", id: 0 }]]) {
     assert.equal((await send(what, body, "x")).status, 401);
-    assert.equal((await send(what, body)).status, what === "statement" ? 400 : 200);
+    assert.equal((await send(what, body)).status, what === "statement" ? 400 : what === "paper" ? 404 : 200);
   }
   server.close();
 });

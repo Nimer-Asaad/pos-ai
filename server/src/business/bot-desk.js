@@ -9,6 +9,7 @@ import { customerProfile } from "./customers.js";
 import { shopReport } from "./shop-report.js";
 import { listShopRepairs } from "./shop-repairs.js";
 import { getShop } from "./shops.js";
+import { customerVoucher, ledgerVoucher, purchasePaper } from "./vouchers.js";
 import { wantedList } from "./wanted.js";
 
 const DAY = /^\d{4}-\d\d-\d\d$/;
@@ -77,6 +78,41 @@ export function deskStatement(shopId, { kind, ref, from } = {}) {
   if (from !== undefined && !DAY.test(from)) throw fail(400, "الفترة");
   const moves = (kind === "supplier" ? supplierRows(shopId, Number(ref)) : customerRows(shopId, person.ref)).filter((r) => r.date >= (from ?? "")), rows = moves.slice(-ROWS);
   return { kind, ref: person.ref, name: person.name, before: person.debt - rows.reduce((n, r) => n + r.amount, 0), after: person.debt, cut: moves.length > rows.length, rows };
+}
+
+/** دفعات وفواتير شراء الفترة، الجديد أول. الدفعة اللي مع الفاتورة بتبين معها (paid) مش لحالها، والمجاميع فيها الكل. */
+export function deskMoves(shopId, { from, to } = {}) {
+  if (![from, to].every((d) => DAY.test(d ?? "")) || from > to) throw fail(400, "الفترة");
+  const ledger = all(`SELECT l.*, s.name FROM supplier_ledger l JOIN suppliers s ON s.id = l.supplier_id
+    WHERE l.shop_id = ? AND l.local_date BETWEEN ? AND ? AND l.kind IN ('purchase','payment') AND IFNULL(l.note,'') <> ?`, shopId, from, to, OLD);
+  const names = new Map(all("SELECT phone, name FROM contacts WHERE shop_id = ?", shopId).map((c) => [c.phone, c.name]));
+  const bills = new Map(ledger.filter((l) => l.kind === "purchase").map((l) => [l.id, { source: "purchase", id: l.id, at: l.created_at, name: l.name, amount: agorot(l.amount), number: l.invoice_no ?? null, paid: 0 }]));
+  const second = (at) => Date.parse(at.replace(" ", "T") + "Z"), out = ledger.filter((l) => l.kind === "payment");
+  const alone = out.filter((l) => {
+    const bill = bills.get(l.invoice_id);
+    if (!bill || second(l.created_at) > second(bill.at) + 2000) return true;
+    bill.paid += agorot(l.amount);
+    return false;
+  });
+  const got = all("SELECT * FROM debt_payments WHERE shop_id = ? AND local_date BETWEEN ? AND ?", shopId, from, to);
+  const items = [
+    ...bills.values(),
+    ...alone.map((l) => ({ source: "supplier", id: l.id, at: l.created_at, name: l.name, amount: agorot(l.amount), number: null, paid: 0 })),
+    ...got.map((p) => ({ source: "customer", id: p.id, at: p.created_at, name: names.get(p.customer_phone) || p.customer_name || p.customer_phone || "", amount: agorot(p.amount), number: null, paid: 0 })),
+  ].sort((a, b) => b.at.localeCompare(a.at) || b.id - a.id);
+  const sum = (list) => list.reduce((n, l) => n + agorot(l.amount), 0);
+  return { bought: sum(ledger.filter((l) => l.kind === "purchase")), paid: sum(out), collected: sum(got), count: items.length, items: items.slice(0, MOST).map(({ at: _, ...i }) => i) };
+}
+
+const PAPERS = { purchase: purchasePaper, supplier: ledgerVoucher, customer: customerVoucher };
+/** ورقة وحدة منهم، نفس اللي بتنطبع من الموقع. السند اللي لسا ما إله رقم بياخد رقمه هون. */
+export function deskPaper(shopId, { source, id } = {}) {
+  if (!Object.hasOwn(PAPERS, source ?? "") || !Number.isInteger(id)) throw fail(400, "الورقة");
+  const v = PAPERS[source](shopId, id);
+  return {
+    number: v.number ?? null, kind: v.kind, name: v.name, amount: agorot(v.amount), discount: agorot(v.discount), paid: agorot(v.paid ?? 0), debt: v.debt === null ? null : agorot(v.debt), date: v.date,
+    lines: v.lines.map((l) => ({ name: l.name, product: l.product ?? null, kind: l.kind ?? null, quantity: l.quantity ?? 1, price: agorot(l.price ?? l.sum) })),
+  };
 }
 
 /** شو لازم نشتري، واللي انطلب */
